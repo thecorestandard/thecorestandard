@@ -318,7 +318,6 @@
       + '<div class="tcs-modal-section tcs-modal-upsell" id="tcsModalUpsell"><h3 style="color:var(--orange);">\u2606 Available at checkout</h3><p class="tcs-modal-note"><strong>Priority turnaround.</strong> On the Stripe checkout page you will see the option to add Priority Turnaround for &pound;150 +VAT. Your report is reviewed ahead of the standard queue and delivered within 24 hours of submission, instead of 48. Useful for live shortlists and interview cycles. Optional and skippable.</p></div>'
       + '<div class="tcs-modal-section"><p class="tcs-modal-note"><strong>Need extra time?</strong> Candidates who need a +25% accommodation for neurodivergence, disability, or a medical reason can <a href="mailto:hello@thecorestandard.co.uk?subject=TCS%20Certified%20accommodation%20request">request it here</a> before continuing. Self-certified, no diagnosis required.</p></div>'
       + '<label class="tcs-modal-agree" for="tcsModalAgree"><input type="checkbox" id="tcsModalAgree"><span>I agree to the <a href="terms.html" target="_blank" rel="noopener">Terms of Service</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy Notice</a>. I ask for my assessment access to be issued straight away, and I understand I lose the right to cancel once it has been issued.</span></label>'
-      + '<div class="tcs-modal-offer" style="margin-top:6px;padding:10px 14px;background:rgba(235,100,30,0.08);border:1px dashed rgba(235,100,30,0.45);border-radius:6px;font-size:12.5px;color:var(--rich-black,#0F0800);text-align:center;">\u2726 Launch offer: enter code <strong style="color:var(--orange,#EB641E);letter-spacing:0.05em;">LAUNCH10</strong> at the Stripe checkout for 10% off.</div>'
       + '<div class="tcs-modal-cta"><button type="button" class="btn btn-ghost" data-close="true">Cancel</button><a href="#" id="tcsModalContinue" class="btn btn-orange" target="_blank" rel="noopener" aria-disabled="true">Continue to payment \u2192</a></div>'
       + '</div></div>';
 
@@ -350,6 +349,7 @@
       // Priority Turnaround is only set up on EA Hire, so only offer it there.
       if (modalUpsell) modalUpsell.style.display = isEaHire ? '' : 'none';
       modalContinue.setAttribute('href', url);
+      modalContinue.setAttribute('data-product', key || label || '');
       modalContinue.setAttribute('aria-disabled', 'true');
       modalAgree.checked = false;
       modalContinue.textContent = label ? 'Continue to payment for ' + label + ' \u2192' : 'Continue to payment \u2192';
@@ -482,6 +482,50 @@
 })();
 
 /* ============================================================
+   ANALYTICS EVENTS (GA4, G-M2RZGCY0Q2)
+   checkout_click  - any buy button (data-checkout-key), incl. mailto ones
+   begin_checkout  - "Continue to payment" in the modal, terms ticked
+   email_click     - any mailto link
+   generate_lead   - a form sent successfully (fired in FORMS below)
+   ============================================================ */
+function tcsTrack(name, params){
+  try {
+    params = params || {};
+    params.page_path = location.pathname;
+    if (typeof gtag === 'function') gtag('event', name, params);
+  } catch(e){}
+}
+(function(){
+  document.addEventListener('click', function(e){
+    var t = e.target && e.target.closest ? e.target : null;
+    if (!t) return;
+    var cont = t.closest('#tcsModalContinue');
+    if (cont) {
+      if (cont.getAttribute('aria-disabled') !== 'true') {
+        tcsTrack('begin_checkout', { product: cont.getAttribute('data-product') || '' });
+      }
+      return;
+    }
+    var buy = t.closest('[data-checkout-key]');
+    if (buy) {
+      var href = buy.getAttribute('href') || '';
+      tcsTrack('checkout_click', {
+        product: buy.getAttribute('data-checkout-key'),
+        method: href.indexOf('mailto:') === 0 ? 'email' : 'stripe'
+      });
+      return;
+    }
+    var mail = t.closest('a[href^="mailto:"]');
+    if (mail) {
+      var m = (mail.getAttribute('href') || '').match(/subject=([^&]*)/i);
+      var subj = '';
+      try { subj = m ? decodeURIComponent(m[1]).slice(0, 90) : ''; } catch(err){}
+      tcsTrack('email_click', { email_subject: subj });
+    }
+  }, true);
+})();
+
+/* ============================================================
    FORMS — one Formspree endpoint for every form on the site.
    Progressive enhancement: AJAX submit with inline success/error,
    spam honeypot, and a per-form "form" label so submissions are
@@ -519,6 +563,7 @@
       el.style.display = 'none';
     });
     message(form, text, true);
+    tcsTrack('generate_lead', { form_name: form.getAttribute('data-form') || 'form' });
   }
 
   forms.forEach(function(form){
